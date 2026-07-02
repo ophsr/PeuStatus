@@ -1,6 +1,7 @@
 #include <TFT_eSPI.h>
 #include <WiFi.h>
 
+#include "device_config.h"
 #include "status.h"
 
 TFT_eSPI tft;
@@ -174,7 +175,9 @@ void drawStatusScreen()
     tft.setTextSize(1);
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(theme.accent, theme.background);
-    tft.drawString("PEU STATUS", 20, 15, 2);
+    String headerName = deviceName();
+    headerName.toUpperCase();
+    tft.drawString(fitText(headerName, 2, 210), 20, 15, 2);
 
     tft.fillCircle(width - 27, 23, 5, theme.accent);
 
@@ -214,7 +217,7 @@ void drawStatusScreen()
         drawSignalBars(width - 63, 196, WiFi.RSSI(), theme.accent);
 }
 
-void drawWifiConnectingScreen()
+void drawBootStage(const String &title, const String &detail)
 {
     uint16_t background = tft.color565(8, 13, 26);
     uint16_t accent = tft.color565(124, 92, 255);
@@ -226,13 +229,13 @@ void drawWifiConnectingScreen()
 
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TFT_WHITE, background);
-    tft.drawString("PEU STATUS", tft.width() / 2, 118, 4);
+    tft.drawString(title, tft.width() / 2, 118, 4);
 
     tft.setTextColor(tft.color565(163, 174, 197), background);
-    tft.drawString("Conectando ao Wi-Fi...", tft.width() / 2, 158, 2);
+    tft.drawString(detail, tft.width() / 2, 158, 2);
 }
 
-void drawWifiSetupScreen()
+void drawWifiSetupScreen(const String &apPassword)
 {
     uint16_t background = tft.color565(8, 13, 26);
     uint16_t surface = tft.color565(20, 28, 48);
@@ -250,11 +253,90 @@ void drawWifiSetupScreen()
     tft.drawString("Conecte o celular na rede:", tft.width() / 2, 92, 2);
 
     tft.setTextColor(accent, surface);
-    tft.drawString("Peu-Status-Setup", tft.width() / 2, 119, 2);
+    tft.drawString(deviceHostname() + "-setup", tft.width() / 2, 119, 2);
 
     tft.setTextColor(tft.color565(163, 174, 197), surface);
-    tft.drawString("Senha: peustatus", tft.width() / 2, 148, 2);
+    tft.drawString("Senha: " + apPassword, tft.width() / 2, 148, 2);
     tft.drawString("Abra: 192.168.4.1", tft.width() / 2, 177, 2);
 
     tft.fillCircle(tft.width() / 2, 207, 4, accent);
+}
+
+void drawOtaProgress(unsigned int progress)
+{
+    drawBootStage("ATUALIZANDO", String(progress) + "%");
+    tft.drawRoundRect(40, 190, tft.width() - 80, 14, 7, TFT_WHITE);
+    tft.fillRoundRect(
+        43,
+        193,
+        (tft.width() - 86) * progress / 100,
+        8,
+        4,
+        tft.color565(124, 92, 255)
+    );
+}
+
+void drawTouchCalibration(unsigned int step, int16_t x, int16_t y)
+{
+    uint16_t background = tft.color565(8, 13, 26);
+    uint16_t accent = tft.color565(124, 92, 255);
+
+    tft.fillScreen(background);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, background);
+    tft.drawString("CALIBRAR TOUCH", tft.width() / 2, 28, 4);
+    tft.setTextColor(tft.color565(163, 174, 197), background);
+    tft.drawString(
+        "Toque e solte a cruz (" + String(step + 1) + "/4)",
+        tft.width() / 2,
+        55,
+        2
+    );
+
+    tft.drawCircle(x, y, 13, accent);
+    tft.drawCircle(x, y, 5, accent);
+    tft.drawFastHLine(x - 19, y, 39, TFT_WHITE);
+    tft.drawFastVLine(x, y - 19, 39, TFT_WHITE);
+}
+
+void drawTouchStatusMenu()
+{
+    uint16_t background = tft.color565(8, 13, 26);
+    uint16_t surface = tft.color565(20, 28, 48);
+
+    tft.fillScreen(background);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, background);
+    tft.drawString("ESCOLHA O STATUS", tft.width() / 2, 25, 4);
+
+    struct Button
+    {
+        int16_t x;
+        int16_t y;
+        uint16_t color;
+        const char *label;
+    };
+
+    const Button buttons[] = {
+        {10, 52, tft.color565(45, 216, 129), "LIVRE"},
+        {165, 52, tft.color565(255, 89, 100), "REUNIAO"},
+        {10, 132, tft.color565(255, 191, 63), "AUSENTE"},
+        {165, 132, tft.color565(77, 141, 255), "NAO PERTURBE"}
+    };
+
+    for (const Button &button : buttons)
+    {
+        tft.fillRoundRect(button.x, button.y, 145, 66, 14, surface);
+        tft.drawRoundRect(button.x, button.y, 145, 66, 14, button.color);
+        tft.setTextColor(button.color, surface);
+        tft.drawString(
+            button.label,
+            button.x + 72,
+            button.y + 33,
+            2
+        );
+    }
+
+    tft.setTextColor(tft.color565(120, 132, 155), background);
+    tft.drawString("Toque fora para voltar", tft.width() / 2, 218, 2);
 }

@@ -1,6 +1,5 @@
 #include "status.h"
 #include <Preferences.h>
-#include <string>
 
 RoomStatus currentStatus = LIVRE;
 Preferences statusPreferences;
@@ -18,31 +17,57 @@ void initStatus()
         currentStatus = static_cast<RoomStatus>(savedStatus);
 }
 
-void setStatus(RoomStatus status)
+bool setStatus(RoomStatus status)
 {
+    if (status == currentStatus)
+        return false;
+
     currentStatus = status;
     statusPreferences.putUChar(
         "room-status",
         static_cast<uint8_t>(status)
     );
+    return true;
 }
 
-std::string getStatusString()
+const char *getStatusLabel()
 {
     switch(currentStatus)
     {
         case LIVRE:
-            return "Disponível";
+            return "Disponivel";
 
         case REUNIAO:
-            return "Em reunião";
+            return "Em reuniao";
 
         case AUSENTE:
             return "Ausente";
 
         case NAO_PERTURBE:
-            return "Não Perturbe";
+            return "Nao perturbe";
     }
 
-    return "Disponível";
+    return "Disponivel";
+}
+
+const char *getStatusKey()
+{
+    switch (currentStatus)
+    {
+        case LIVRE: return "livre";
+        case REUNIAO: return "reuniao";
+        case AUSENTE: return "ausente";
+        case NAO_PERTURBE: return "nao_perturbe";
+    }
+    return "livre";
+}
+
+bool parseStatusKey(const String &key, RoomStatus &status)
+{
+    if (key == "livre") status = LIVRE;
+    else if (key == "reuniao") status = REUNIAO;
+    else if (key == "ausente") status = AUSENTE;
+    else if (key == "nao_perturbe") status = NAO_PERTURBE;
+    else return false;
+    return true;
 }

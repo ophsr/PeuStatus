@@ -1,436 +1,66 @@
 #pragma once
 
 const char index_html[] PROGMEM = R"rawliteral(
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090d18">
-  <title>Peu Status</title>
+<!doctype html><html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090d18"><title>Peu Status</title>
+<style>
+:root{color-scheme:dark;--bg:#090d18;--panel:#141b2ecc;--line:#ffffff18;--text:#f7f8fc;--muted:#9ba7bf;--accent:#8b70ff}
+*{box-sizing:border-box}body{min-height:100vh;margin:0;padding:24px;display:grid;place-items:center;color:var(--text);font:15px Inter,system-ui,sans-serif;background:radial-gradient(circle at 10% 5%,#7c5cff35,transparent 32%),radial-gradient(circle at 90% 85%,#14b8a626,transparent 28%),var(--bg)}
+.app{width:min(100%,760px)}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}.brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:850}.mark{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:linear-gradient(145deg,#aa98ff,#7050ed);box-shadow:0 10px 28px #7557f066}
+.tools{display:flex;align-items:center;gap:9px}.online,.settings{padding:8px 12px;border:1px solid #4ade8033;border-radius:99px;color:#b9f8d1;background:#22c55e17;font-size:12px;font-weight:700;text-decoration:none}.online.off{color:#ffb5bb;background:#ff596417;border-color:#ff596433}.settings{color:#c9c2ff;background:#7c5cff17;border-color:#7c5cff33}
+.panel{padding:clamp(24px,5vw,46px);border:1px solid var(--line);border-radius:28px;background:var(--panel);box-shadow:0 22px 70px #0006;backdrop-filter:blur(18px)}.eyebrow{margin:0 0 8px;color:#ad9dff;font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}h1{margin:0;font-size:clamp(34px,7vw,52px);letter-spacing:-.055em}.subtitle{margin:12px 0 30px;color:var(--muted);line-height:1.6}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:13px}.status{--c:#fff;min-height:118px;padding:19px;display:flex;align-items:center;gap:15px;color:var(--text);text-align:left;font:inherit;border:1px solid var(--line);border-radius:19px;background:#ffffff08;cursor:pointer;transition:.2s}.status:hover{transform:translateY(-2px);border-color:var(--c);background:color-mix(in srgb,var(--c) 10%,transparent)}.status.selected{border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 15%,transparent)}.status:disabled{opacity:.55}.dot{width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:14px;color:var(--c);background:color-mix(in srgb,var(--c) 13%,transparent);font-size:22px}.status strong{display:block;font-size:17px}.status small{display:block;margin-top:4px;color:var(--muted)}
+[data-status=livre]{--c:#2dd881}[data-status=reuniao]{--c:#ff5964}[data-status=ausente]{--c:#ffbf3f}[data-status=nao_perturbe]{--c:#4d8dff}
+.toast{position:fixed;left:50%;bottom:22px;padding:12px 16px;border:1px solid var(--line);border-radius:13px;background:#1d263d;box-shadow:0 12px 35px #0008;opacity:0;transform:translate(-50%,20px);transition:.25s;font-weight:700}.toast.show{opacity:1;transform:translate(-50%,0)}.toast.error{background:#57232b}footer{padding:20px;color:#66718a;text-align:center;font-size:12px}
+@media(max-width:600px){body{padding:16px}.grid{grid-template-columns:1fr}.panel{border-radius:23px}.online span{display:none}}
+</style></head><body><main class="app">
+<header><div class="brand"><span class="mark">P</span><span id="name">Peu Status</span></div><div class="tools"><div id="online" class="online"><span>tempo real · </span>conectando</div><a class="settings" href="/settings">⚙</a></div></header>
+<section class="panel"><p class="eyebrow">Painel da sala</p><h1>Como está o momento?</h1><p class="subtitle">O estado é sincronizado automaticamente com a tela e os outros dispositivos.</p>
+<div class="grid">
+<button class="status" data-status="livre"><span class="dot">✓</span><span><strong>Livre</strong><small>Pode entrar</small></span></button>
+<button class="status" data-status="reuniao"><span class="dot">▣</span><span><strong>Em reunião</strong><small>Ocupado agora</small></span></button>
+<button class="status" data-status="ausente"><span class="dot">◷</span><span><strong>Ausente</strong><small>Volto em breve</small></span></button>
+<button class="status" data-status="nao_perturbe"><span class="dot">—</span><span><strong>Não perturbe</strong><small>Preciso de foco</small></span></button>
+</div></section><footer id="footer">Peu Status</footer></main><div id="toast" class="toast"></div>
+<script>
+const cards=[...document.querySelectorAll('.status')],toast=document.getElementById('toast'),online=document.getElementById('online');let csrf='',timer;
+function notify(m,e=false){toast.textContent=m;toast.classList.toggle('error',e);toast.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>toast.classList.remove('show'),2600)}
+function select(s){cards.forEach(c=>c.classList.toggle('selected',c.dataset.status===s))}
+async function api(url,opt={}){opt.headers={...(opt.headers||{}),'X-CSRF-Token':csrf};const r=await fetch(url,opt),b=await r.json().catch(()=>({}));if(!r.ok)throw Error(b.error||`Erro ${r.status}`);return b}
+function events(){const e=new EventSource('/events');e.onopen=()=>{online.classList.remove('off');online.innerHTML='<span>tempo real · </span>conectado'};e.onerror=()=>{online.classList.add('off');online.innerHTML='<span>tempo real · </span>reconectando'};e.addEventListener('status',x=>select(JSON.parse(x.data).status))}
+async function boot(){try{const [sec,state,device]=await Promise.all([fetch('/api/security').then(r=>r.json()),fetch('/api/status').then(r=>r.json()),fetch('/api/config').then(r=>r.json())]);csrf=sec.csrf;select(state.status);document.getElementById('name').textContent=device.device_name;document.title=device.device_name;document.getElementById('footer').textContent=`${device.device_name} · ${device.hostname}.local`;events()}catch(e){notify(e.message,true)}}
+cards.forEach(c=>c.onclick=async()=>{cards.forEach(x=>x.disabled=true);try{const r=await api('/api/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:c.dataset.status})});select(r.status);notify('Status atualizado')}catch(e){notify(e.message,true)}finally{cards.forEach(x=>x.disabled=false)}});
+boot();
+</script></body></html>
+)rawliteral";
 
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #090d18;
-      --surface: rgba(20, 27, 46, .78);
-      --surface-strong: #151c2f;
-      --border: rgba(255, 255, 255, .09);
-      --text: #f7f8fc;
-      --muted: #9ba7bf;
-      --accent: #7c5cff;
-      --accent-light: #a995ff;
-      --shadow: 0 24px 70px rgba(0, 0, 0, .35);
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      min-height: 100vh;
-      margin: 0;
-      padding: 24px;
-      display: grid;
-      place-items: center;
-      overflow-x: hidden;
-      color: var(--text);
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system,
-                   BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background:
-        radial-gradient(circle at 10% 10%, rgba(124, 92, 255, .22), transparent 32%),
-        radial-gradient(circle at 90% 85%, rgba(20, 184, 166, .15), transparent 30%),
-        var(--bg);
-    }
-
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      opacity: .32;
-      background-image:
-        linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
-      background-size: 32px 32px;
-      mask-image: linear-gradient(to bottom, black, transparent);
-    }
-
-    .app {
-      width: min(100%, 760px);
-      position: relative;
-    }
-
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 20px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      font-size: 20px;
-      font-weight: 800;
-      letter-spacing: -.03em;
-    }
-
-    .brand-mark {
-      width: 42px;
-      height: 42px;
-      display: grid;
-      place-items: center;
-      border: 1px solid rgba(255,255,255,.15);
-      border-radius: 14px;
-      background: linear-gradient(145deg, var(--accent-light), var(--accent));
-      box-shadow: 0 12px 28px rgba(124, 92, 255, .35);
-    }
-
-    .online {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 12px;
-      color: #b9f8d1;
-      font-size: 12px;
-      font-weight: 700;
-      border: 1px solid rgba(74, 222, 128, .2);
-      border-radius: 999px;
-      background: rgba(34, 197, 94, .09);
-    }
-
-    .online::before {
-      content: "";
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #4ade80;
-      box-shadow: 0 0 12px #4ade80;
-    }
-
-    .panel {
-      padding: clamp(24px, 5vw, 48px);
-      border: 1px solid var(--border);
-      border-radius: 30px;
-      background: var(--surface);
-      box-shadow: var(--shadow);
-      backdrop-filter: blur(18px);
-    }
-
-    .eyebrow {
-      margin: 0 0 10px;
-      color: var(--accent-light);
-      font-size: 12px;
-      font-weight: 800;
-      letter-spacing: .14em;
-      text-transform: uppercase;
-    }
-
-    h1 {
-      margin: 0;
-      font-size: clamp(32px, 7vw, 52px);
-      line-height: 1.05;
-      letter-spacing: -.055em;
-    }
-
-    .subtitle {
-      max-width: 520px;
-      margin: 14px 0 30px;
-      color: var(--muted);
-      font-size: 16px;
-      line-height: 1.6;
-    }
-
-    .status-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-    }
-
-    .status-card {
-      --status: #fff;
-      width: 100%;
-      min-height: 128px;
-      padding: 20px;
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      position: relative;
-      overflow: hidden;
-      color: var(--text);
-      text-align: left;
-      font: inherit;
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      background: rgba(255,255,255,.035);
-      cursor: pointer;
-      transition: transform .2s ease, border-color .2s ease,
-                  background .2s ease, box-shadow .2s ease;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    .status-card::after {
-      content: "";
-      width: 110px;
-      height: 110px;
-      position: absolute;
-      right: -45px;
-      bottom: -60px;
-      border-radius: 50%;
-      background: var(--status);
-      opacity: .13;
-      filter: blur(2px);
-      transition: transform .2s ease;
-    }
-
-    .status-card:hover {
-      transform: translateY(-3px);
-      border-color: color-mix(in srgb, var(--status) 45%, transparent);
-      background: color-mix(in srgb, var(--status) 8%, transparent);
-      box-shadow: 0 14px 32px rgba(0,0,0,.2);
-    }
-
-    .status-card:hover::after {
-      transform: scale(1.15);
-    }
-
-    .status-card:active {
-      transform: scale(.98);
-    }
-
-    .status-card.selected {
-      border-color: var(--status);
-      background: color-mix(in srgb, var(--status) 13%, transparent);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--status) 14%, transparent);
-    }
-
-    .status-card:disabled {
-      cursor: wait;
-      opacity: .65;
-    }
-
-    .livre { --status: #2dd881; }
-    .reuniao { --status: #ff5964; }
-    .ausente { --status: #ffbf3f; }
-    .nao-perturbe { --status: #4d8dff; }
-
-    .icon {
-      width: 50px;
-      height: 50px;
-      flex: 0 0 50px;
-      display: grid;
-      place-items: center;
-      color: var(--status);
-      border: 1px solid color-mix(in srgb, var(--status) 25%, transparent);
-      border-radius: 16px;
-      background: color-mix(in srgb, var(--status) 10%, transparent);
-    }
-
-    .icon svg {
-      width: 25px;
-      height: 25px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .status-copy {
-      min-width: 0;
-      display: grid;
-      gap: 5px;
-    }
-
-    .status-copy strong {
-      font-size: 17px;
-    }
-
-    .status-copy span {
-      color: var(--muted);
-      font-size: 13px;
-    }
-
-    .footer {
-      margin-top: 22px;
-      color: #66718a;
-      font-size: 12px;
-      text-align: center;
-    }
-
-    .toast {
-      max-width: calc(100vw - 32px);
-      padding: 12px 16px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      position: fixed;
-      left: 50%;
-      bottom: 24px;
-      z-index: 10;
-      color: #fff;
-      font-size: 14px;
-      font-weight: 700;
-      border: 1px solid rgba(255,255,255,.12);
-      border-radius: 14px;
-      background: #1d263d;
-      box-shadow: 0 14px 40px rgba(0,0,0,.35);
-      opacity: 0;
-      transform: translate(-50%, 20px);
-      pointer-events: none;
-      transition: opacity .25s ease, transform .25s ease;
-    }
-
-    .toast.show {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-
-    .toast.error {
-      background: #50232b;
-    }
-
-    @media (max-width: 600px) {
-      body { padding: 18px; }
-      .panel { border-radius: 24px; }
-      .status-grid { grid-template-columns: 1fr; }
-      .status-card { min-height: 100px; }
-      .online span { display: none; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        scroll-behavior: auto !important;
-        transition: none !important;
-      }
-    }
-  </style>
-</head>
-
-<body>
-  <main class="app">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="23" height="23" viewBox="0 0 24 24" fill="none"
-               stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M5 12h14M12 5v14"/>
-          </svg>
-        </div>
-        Peu Status
-      </div>
-      <div class="online"><span>ESP32 conectado</span></div>
-    </header>
-
-    <section class="panel">
-      <p class="eyebrow">Painel da sala</p>
-      <h1>Como está o momento?</h1>
-      <p class="subtitle">
-        Escolha uma opção para atualizar instantaneamente o status exibido na tela.
-      </p>
-
-      <div class="status-grid">
-        <button class="status-card livre" data-status="livre" data-label="Livre">
-          <span class="icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="m5 12 4 4L19 6"/>
-            </svg>
-          </span>
-          <span class="status-copy">
-            <strong>Livre</strong>
-            <span>Pode entrar</span>
-          </span>
-        </button>
-
-        <button class="status-card reuniao" data-status="reuniao" data-label="Em reunião">
-          <span class="icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <rect x="3" y="5" width="18" height="16" rx="2"/>
-              <path d="M16 3v4M8 3v4M3 11h18"/>
-            </svg>
-          </span>
-          <span class="status-copy">
-            <strong>Em reunião</strong>
-            <span>Ocupado agora</span>
-          </span>
-        </button>
-
-        <button class="status-card ausente" data-status="ausente" data-label="Ausente">
-          <span class="icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="9"/>
-              <path d="M12 7v5l3 2"/>
-            </svg>
-          </span>
-          <span class="status-copy">
-            <strong>Ausente</strong>
-            <span>Volto em breve</span>
-          </span>
-        </button>
-
-        <button class="status-card nao-perturbe" data-status="nao_perturbe"
-                data-label="Não perturbe">
-          <span class="icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="9"/>
-              <path d="m6 6 12 12"/>
-            </svg>
-          </span>
-          <span class="status-copy">
-            <strong>Não perturbe</strong>
-            <span>Preciso de foco</span>
-          </span>
-        </button>
-      </div>
-    </section>
-
-    <p class="footer">Peu Status · controle local via ESP32</p>
-  </main>
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-  <script>
-    const cards = document.querySelectorAll('.status-card');
-    const toast = document.getElementById('toast');
-    let toastTimer;
-
-    function showToast(message, error = false) {
-      toast.textContent = message;
-      toast.classList.toggle('error', error);
-      toast.classList.add('show');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.remove('show'), 2500);
-    }
-
-    async function setStatus(card) {
-      cards.forEach(button => button.disabled = true);
-
-      try {
-        const response = await fetch('/api/status', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: card.dataset.status })
-        });
-
-        if (!response.ok) throw new Error('Falha ao atualizar');
-
-        cards.forEach(button => button.classList.remove('selected'));
-        card.classList.add('selected');
-        showToast('Status alterado para ' + card.dataset.label);
-      } catch (error) {
-        showToast('Não foi possível falar com o ESP32', true);
-      } finally {
-        cards.forEach(button => button.disabled = false);
-      }
-    }
-
-    cards.forEach(card => {
-      card.addEventListener('click', () => setStatus(card));
-    });
-  </script>
-</body>
-</html>
+const char settings_html[] PROGMEM = R"rawliteral(
+<!doctype html><html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090d18"><title>Configurações · Peu Status</title>
+<style>
+:root{color-scheme:dark;--bg:#090d18;--panel:#141b2ecc;--line:#ffffff18;--text:#f7f8fc;--muted:#9ba7bf;--accent:#8b70ff;--danger:#ff5964}*{box-sizing:border-box}body{min-height:100vh;margin:0;padding:24px;color:var(--text);font:15px Inter,system-ui,sans-serif;background:radial-gradient(circle at 10% 5%,#7c5cff35,transparent 30%),var(--bg)}.app{width:min(100%,900px);margin:auto}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}a{color:#c9c2ff;text-decoration:none}.panel{margin-bottom:16px;padding:clamp(22px,5vw,40px);border:1px solid var(--line);border-radius:26px;background:var(--panel);box-shadow:0 20px 60px #0005}.eyebrow{margin:0 0 8px;color:#ad9dff;font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}h1,h2{margin:0;letter-spacing:-.04em}h1{font-size:34px}h2{font-size:23px}.muted{color:var(--muted);line-height:1.6}
+.form{display:flex;gap:10px;margin-top:20px}input[type=text]{min-width:0;flex:1;padding:13px 15px;color:var(--text);font:inherit;border:1px solid var(--line);border-radius:12px;background:#ffffff09;outline:none}input:focus{border-color:var(--accent)}button,.file{padding:13px 15px;color:var(--text);font:inherit;font-weight:700;border:1px solid var(--line);border-radius:12px;background:#ffffff0a;cursor:pointer}button:hover,.file:hover{background:#ffffff13}button.danger{color:#ffc1c6;border-color:#ff596444}
+.metrics{margin-top:22px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.metric{padding:14px;border:1px solid var(--line);border-radius:14px;background:#ffffff06}.metric span{display:block;color:var(--muted);font-size:11px;text-transform:uppercase}.metric strong{display:block;margin-top:6px;overflow:hidden;text-overflow:ellipsis}.actions{margin-top:22px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.ota{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}.ota-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}input[type=file]{display:none}#fileName{flex:1;min-width:150px;color:var(--muted)}progress{width:100%;height:8px;margin-top:12px;accent-color:var(--accent)}
+.toast{position:fixed;left:50%;bottom:22px;padding:12px 16px;border:1px solid var(--line);border-radius:13px;background:#1d263d;opacity:0;transform:translate(-50%,20px);transition:.25s;font-weight:700}.toast.show{opacity:1;transform:translate(-50%,0)}.toast.error{background:#57232b}@media(max-width:650px){body{padding:16px}.metrics{grid-template-columns:repeat(2,1fr)}.actions,.form{grid-template-columns:1fr;display:grid}.panel{border-radius:22px}}
+</style></head><body><main class="app">
+<header><div><p class="eyebrow">Administração</p><h1>Configurações</h1></div><a href="/">← Voltar ao painel</a></header>
+<section class="panel"><p class="eyebrow">Identidade</p><h2>Nome do dispositivo</h2><p class="muted">O nome define também o endereço <strong id="hostPreview">peu-status.local</strong>. A alteração entra totalmente em vigor após reiniciar.</p><div class="form"><input id="deviceName" type="text" maxlength="32" autocomplete="off"><button id="saveName">Salvar nome</button></div></section>
+<section class="panel"><p class="eyebrow">Sistema</p><h2>Diagnóstico</h2><div class="metrics">
+<div class="metric"><span>Rede</span><strong id="ssid">—</strong></div><div class="metric"><span>IP</span><strong id="ip">—</strong></div><div class="metric"><span>Sinal</span><strong id="rssi">—</strong></div><div class="metric"><span>Tempo ligado</span><strong id="uptime">—</strong></div><div class="metric"><span>Heap livre</span><strong id="heap">—</strong></div><div class="metric"><span>PSRAM livre</span><strong id="psram">—</strong></div><div class="metric"><span>Firmware</span><strong id="version">—</strong></div><div class="metric"><span>Último reset</span><strong id="reset">—</strong></div><div class="metric"><span>ID</span><strong id="deviceId">—</strong></div>
+</div><div class="actions"><button data-action="portal">Trocar rede Wi‑Fi</button><button class="danger" data-action="clear">Apagar credenciais</button><button data-action="restart">Reiniciar</button></div>
+<div class="ota"><p class="eyebrow">Atualização OTA</p><div class="ota-row"><label class="file" for="firmware">Escolher .bin</label><input id="firmware" type="file" accept=".bin,application/octet-stream"><span id="fileName">Nenhum arquivo</span><button id="upload" disabled>Instalar</button></div><progress id="progress" max="100" value="0"></progress></div>
+</section></main><div id="toast" class="toast"></div>
+<script>
+const $=id=>document.getElementById(id),toast=$('toast');let csrf='',timer;
+function notify(m,e=false){toast.textContent=m;toast.classList.toggle('error',e);toast.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>toast.classList.remove('show'),2800)}
+async function api(url,opt={}){opt.headers={...(opt.headers||{}),'X-CSRF-Token':csrf};const r=await fetch(url,opt),b=await r.json().catch(()=>({}));if(!r.ok)throw Error(b.error||`Erro ${r.status}`);return b}
+function duration(ms){const s=Math.floor(ms/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return`${d?d+'d ':''}${h}h ${m}min`}
+function show(d){$('ssid').textContent=d.ssid||'Sem rede';$('ip').textContent=d.ip||'—';$('rssi').textContent=d.wifi_connected?`${d.rssi} dBm`:'Desconectado';$('uptime').textContent=duration(d.uptime_ms);$('heap').textContent=`${Math.round(d.free_heap/1024)} KB`;$('psram').textContent=`${Math.round(d.psram_free/1024)} KB`;$('version').textContent=d.version;$('reset').textContent=d.reset_reason;$('deviceId').textContent=d.device_id}
+async function boot(){try{const [s,c,d]=await Promise.all([fetch('/api/security').then(r=>r.json()),fetch('/api/config').then(r=>r.json()),fetch('/api/diagnostics').then(r=>r.json())]);csrf=s.csrf;$('deviceName').value=c.device_name;$('hostPreview').textContent=c.hostname+'.local';show(d);const e=new EventSource('/events');e.addEventListener('diagnostics',x=>show(JSON.parse(x.data)))}catch(e){notify(e.message,true)}}
+$('saveName').onclick=async()=>{try{const r=await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_name:$('deviceName').value})});$('hostPreview').textContent=r.hostname+'.local';notify('Nome salvo; reinicie para aplicar')}catch(e){notify(e.message,true)}};
+document.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{const a=b.dataset.action,t={portal:'abrir o portal Wi‑Fi',clear:'apagar as credenciais Wi‑Fi',restart:'reiniciar o dispositivo'}[a];if(!confirm(`Deseja ${t}?`))return;try{const u={portal:'/api/wifi/portal',clear:'/api/wifi/clear',restart:'/api/restart'}[a],r=await api(u,{method:'POST'});notify(r.message)}catch(e){notify(e.message,true)}});
+const firmware=$('firmware'),upload=$('upload');firmware.onchange=()=>{const f=firmware.files[0];$('fileName').textContent=f?f.name:'Nenhum arquivo';upload.disabled=!f};upload.onclick=()=>{const f=firmware.files[0];if(!f||!confirm('Instalar este firmware?'))return;upload.disabled=true;const x=new XMLHttpRequest();x.open('POST','/api/ota');x.setRequestHeader('X-CSRF-Token',csrf);x.upload.onprogress=e=>{if(e.lengthComputable)$('progress').value=e.loaded*100/e.total};x.onload=()=>notify(x.status===200?'Instalado; reiniciando':'Falha na atualização',x.status!==200);x.onerror=()=>notify('Conexão perdida',true);const d=new FormData();d.append('firmware',f,f.name);x.send(d)};
+boot();
+</script></body></html>
 )rawliteral";

@@ -1,4 +1,5 @@
 #pragma once
+#include <Arduino.h>
 
 enum RoomStatus {
     LIVRE,
@@ -10,7 +11,7 @@ enum RoomStatus {
 extern RoomStatus currentStatus;
 
 void initStatus();
-void setStatus(RoomStatus status);
-#include <string>
-
-std::string getStatusString();
+bool setStatus(RoomStatus status);
+const char *getStatusLabel();
+const char *getStatusKey();
+bool parseStatusKey(const String &key, RoomStatus &status);
