@@ -9,6 +9,7 @@ enum RoomStatus {
 
 extern RoomStatus currentStatus;
 
+void initStatus();
 void setStatus(RoomStatus status);
 #include <string>
 

@@ -1,4 +1,5 @@
 #include <TFT_eSPI.h>
+#include <WiFi.h>
 
 #include "status.h"
 
@@ -110,6 +111,42 @@ void drawStatusTitle(const StatusTheme &theme, int16_t y)
         drawTilde(TFT_WHITE, tildeX, y - 3);
     }
 }
+
+String fitText(String text, uint8_t font, int16_t maxWidth)
+{
+    if (tft.textWidth(text, font) <= maxWidth)
+        return text;
+
+    while (text.length() > 1 &&
+           tft.textWidth(text + "...", font) > maxWidth)
+    {
+        text.remove(text.length() - 1);
+    }
+
+    return text + "...";
+}
+
+void drawSignalBars(int16_t x, int16_t y, int32_t rssi, uint16_t color)
+{
+    int quality = constrain(2 * (rssi + 100), 0, 100);
+
+    for (int bar = 0; bar < 4; ++bar)
+    {
+        int16_t barHeight = 4 + bar * 3;
+        uint16_t barColor = quality >= (bar + 1) * 25
+            ? color
+            : tft.color565(70, 79, 96);
+
+        tft.fillRoundRect(
+            x + bar * 7,
+            y + 13 - barHeight,
+            5,
+            barHeight,
+            1,
+            barColor
+        );
+    }
+}
 }
 
 void initDisplay()
@@ -142,14 +179,82 @@ void drawStatusScreen()
     tft.fillCircle(width - 27, 23, 5, theme.accent);
 
     // Conteúdo principal.
-    drawStatusTitle(theme, 93);
+    drawStatusTitle(theme, 70);
 
     tft.setTextFont(2);
     tft.setTextSize(1);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(tft.color565(205, 213, 225), theme.surface);
-    tft.drawString(theme.subtitle, width / 2, 150, 2);
+    tft.drawString(theme.subtitle, width / 2, 109, 2);
 
-    // Pequeno indicador inferior na cor do status.
-    tft.fillRoundRect(width / 2 - 22, 184, 44, 4, 2, theme.accent);
+    tft.drawFastHLine(35, 133, width - 70, tft.color565(73, 82, 99));
+
+    bool connected = WiFi.status() == WL_CONNECTED;
+    String ssid = connected ? WiFi.SSID() : "Sem conexao";
+    String ip = connected ? WiFi.localIP().toString() : "--";
+
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(tft.color565(148, 163, 184), theme.surface);
+    tft.drawString("REDE", 36, 145, 2);
+    tft.drawString("IP", 36, 169, 2);
+
+    tft.setTextDatum(TR_DATUM);
+    tft.setTextColor(TFT_WHITE, theme.surface);
+    tft.drawString(fitText(ssid, 2, 150), width - 36, 145, 2);
+    tft.drawString(ip, width - 36, 169, 2);
+
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(
+        connected ? theme.accent : tft.color565(255, 89, 100),
+        theme.surface
+    );
+    tft.drawString(connected ? "CONECTADO" : "DESCONECTADO", 36, 195, 2);
+
+    if (connected)
+        drawSignalBars(width - 63, 196, WiFi.RSSI(), theme.accent);
+}
+
+void drawWifiConnectingScreen()
+{
+    uint16_t background = tft.color565(8, 13, 26);
+    uint16_t accent = tft.color565(124, 92, 255);
+
+    tft.fillScreen(background);
+    tft.fillCircle(tft.width() / 2, 67, 27, tft.color565(31, 27, 69));
+    tft.drawCircle(tft.width() / 2, 67, 19, accent);
+    tft.fillCircle(tft.width() / 2, 67, 5, accent);
+
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, background);
+    tft.drawString("PEU STATUS", tft.width() / 2, 118, 4);
+
+    tft.setTextColor(tft.color565(163, 174, 197), background);
+    tft.drawString("Conectando ao Wi-Fi...", tft.width() / 2, 158, 2);
+}
+
+void drawWifiSetupScreen()
+{
+    uint16_t background = tft.color565(8, 13, 26);
+    uint16_t surface = tft.color565(20, 28, 48);
+    uint16_t accent = tft.color565(124, 92, 255);
+
+    tft.fillScreen(background);
+    tft.fillRoundRect(16, 16, tft.width() - 32, tft.height() - 32, 18, surface);
+    tft.fillRoundRect(16, 16, tft.width() - 32, 6, 3, accent);
+
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, surface);
+    tft.drawString("CONFIGURAR WI-FI", tft.width() / 2, 51, 4);
+
+    tft.setTextColor(tft.color565(163, 174, 197), surface);
+    tft.drawString("Conecte o celular na rede:", tft.width() / 2, 92, 2);
+
+    tft.setTextColor(accent, surface);
+    tft.drawString("Peu-Status-Setup", tft.width() / 2, 119, 2);
+
+    tft.setTextColor(tft.color565(163, 174, 197), surface);
+    tft.drawString("Senha: peustatus", tft.width() / 2, 148, 2);
+    tft.drawString("Abra: 192.168.4.1", tft.width() / 2, 177, 2);
+
+    tft.fillCircle(tft.width() / 2, 207, 4, accent);
 }
