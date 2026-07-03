@@ -1,6 +1,7 @@
 #include "security.h"
 
 #include <ESPAsyncWebServer.h>
+#include <Preferences.h>
 #include <esp_system.h>
 
 namespace
@@ -8,6 +9,8 @@ namespace
 String password;
 String token;
 const String username = "admin";
+const String defaultPassword = "peustatus";
+Preferences preferences;
 
 String hex32(uint32_t value)
 {
@@ -19,9 +22,8 @@ String hex32(uint32_t value)
 
 void initSecurity()
 {
-    // Credencial simples para um painel local. A autenticação Digest evita
-    // transmitir a senha diretamente e o token CSRF protege ações mutáveis.
-    password = "peustatus";
+    preferences.begin("peu-security", false);
+    password = preferences.getString("password", defaultPassword);
 
     token = hex32(esp_random()) + hex32(esp_random()) +
             hex32(esp_random()) + hex32(esp_random());
@@ -40,6 +42,51 @@ const String &adminPassword()
 const String &csrfToken()
 {
     return token;
+}
+
+bool isDefaultAdminPassword()
+{
+    return password == defaultPassword;
+}
+
+bool setAdminPassword(const String &newPassword, String &error)
+{
+    String cleaned = newPassword;
+    cleaned.trim();
+
+    if (cleaned.length() < 8 || cleaned.length() > 32)
+    {
+        error = "A senha deve ter entre 8 e 32 caracteres";
+        return false;
+    }
+
+    for (size_t index = 0; index < cleaned.length(); ++index)
+    {
+        unsigned char character = cleaned[index];
+        if (character < 33 || character > 126)
+        {
+            error = "Use apenas caracteres ASCII sem espacos";
+            return false;
+        }
+    }
+
+    if (cleaned == password)
+    {
+        error = "A nova senha deve ser diferente da atual";
+        return false;
+    }
+
+    password = cleaned;
+    preferences.putString("password", password);
+    token = hex32(esp_random()) + hex32(esp_random()) +
+            hex32(esp_random()) + hex32(esp_random());
+    return true;
+}
+
+void resetSecurityConfig()
+{
+    preferences.remove("password");
+    password = defaultPassword;
 }
 
 bool requireAuthentication(AsyncWebServerRequest *request)

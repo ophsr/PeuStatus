@@ -40,7 +40,7 @@ struct StatusTheme
 
 StatusTheme getTheme()
 {
-    switch (currentStatus)
+    switch (getCurrentStatus())
     {
         case LIVRE:
             return {
@@ -289,8 +289,24 @@ void drawWifiSetupScreen(const String &apPassword)
 void drawOtaProgress(unsigned int progress)
 {
     DisplayLock lock;
-    drawBootStage("ATUALIZANDO", String(progress) + "%");
-    tft.drawRoundRect(40, 190, tft.width() - 80, 14, 7, TFT_WHITE);
+    static unsigned int lastProgress = 101;
+    progress = min(progress, 100U);
+
+    if (progress == lastProgress)
+        return;
+
+    if (progress == 0 || lastProgress == 101 || progress < lastProgress)
+    {
+        drawBootStage("ATUALIZANDO", "0%");
+        tft.drawRoundRect(40, 190, tft.width() - 80, 14, 7, TFT_WHITE);
+    }
+
+    uint16_t background = tft.color565(8, 13, 26);
+    tft.fillRect(95, 145, 130, 28, background);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(tft.color565(163, 174, 197), background);
+    tft.drawString(String(progress) + "%", tft.width() / 2, 158, 2);
+    tft.fillRoundRect(43, 193, tft.width() - 86, 8, 4, background);
     tft.fillRoundRect(
         43,
         193,
@@ -299,6 +315,7 @@ void drawOtaProgress(unsigned int progress)
         4,
         tft.color565(124, 92, 255)
     );
+    lastProgress = progress;
 }
 
 void drawTouchCalibration(unsigned int step, int16_t x, int16_t y)

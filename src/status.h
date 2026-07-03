@@ -8,10 +8,10 @@ enum RoomStatus {
     NAO_PERTURBE
 };
 
-extern RoomStatus currentStatus;
-
 void initStatus();
+RoomStatus getCurrentStatus();
 bool setStatus(RoomStatus status);
+void resetStatusConfig();
 const char *getStatusLabel();
 const char *getStatusKey();
 bool parseStatusKey(const String &key, RoomStatus &status);

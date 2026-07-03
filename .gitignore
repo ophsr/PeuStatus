@@ -1,7 +1,8 @@
 .pio/
+release/
 .pioenvs/
 .libdeps/
 .vscode/
 .DS_Store
 Thumbs.db
-.MinhaTelinha.code-workspace
+MinhaTelinha.code-workspace

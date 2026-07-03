@@ -6,6 +6,7 @@
 #include "device_config.h"
 #include "display.h"
 #include "network.h"
+#include "recovery.h"
 #include "security.h"
 #include "status.h"
 #include "touch.h"
@@ -60,6 +61,7 @@ void setup()
   initDeviceConfig();
   initStatus();
   initTouch();
+  initRecoveryButton();
 
   Serial.printf("[Boot] Firmware: %s\n", PEU_FIRMWARE_VERSION);
   Serial.printf(
@@ -73,7 +75,9 @@ void setup()
       ESP.getPsramSize() / (1024 * 1024),
       ESP.getFreeHeap());
   Serial.printf("[Seguranca] Usuario: %s\n", adminUser().c_str());
-  Serial.printf("[Seguranca] Senha: %s\n", adminPassword().c_str());
+  Serial.printf(
+      "[Seguranca] Senha: %s\n",
+      isDefaultAdminPassword() ? "padrao (recomenda-se alterar)" : "personalizada");
   Serial.printf("[NVS] Status: %s\n", getStatusLabel());
 
   if (!beginNetwork())
@@ -99,7 +103,17 @@ void loop()
   loopNetwork();
   loopWebServer();
   loopTouch();
+  loopRecoveryButton();
   performPendingAction();
+
+  if (consumeRecoveryPortalRequest())
+  {
+    stopWebServer();
+    drawBootStage("SEM WI-FI", "Abrindo portal de recuperacao...");
+    openConfigurationPortal();
+    startWebServer();
+    drawStatusScreen();
+  }
 
   if (consumeNetworkChanged())
     drawStatusScreen();

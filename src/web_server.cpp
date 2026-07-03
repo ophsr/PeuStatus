@@ -7,6 +7,7 @@
 #include <Update.h>
 #include <WiFi.h>
 #include <atomic>
+#include <esp_app_format.h>
 
 #include "diagnostics.h"
 #include "device_config.h"
@@ -33,6 +34,10 @@ struct OtaRequestContext
     bool authorized;
     bool owner;
     bool failed;
+    bool headerValidated;
+    uint16_t responseCode;
+    uint8_t lastProgress;
+    size_t bytesWritten;
 };
 
 bool hasValidProtection(AsyncWebServerRequest *request)
@@ -177,6 +182,7 @@ void initWebServer()
             JsonDocument document;
             document["csrf"] = csrfToken();
             document["user"] = adminUser();
+            document["default_password"] = isDefaultAdminPassword();
             sendJson(request, document);
         });
     securityRoute.setAuthentication(
@@ -308,6 +314,42 @@ void initWebServer()
         });
     configPost.setMaxContentLength(192);
 
+    auto &passwordPost = server.on(
+        "/api/security/password",
+        HTTP_POST,
+        [](AsyncWebServerRequest *request, JsonVariant &json)
+        {
+            if (!requireProtectedRequest(request))
+                return;
+
+            if (!json.is<JsonObject>() ||
+                !json["new_password"].is<const char *>())
+            {
+                request->send(
+                    400,
+                    "application/json",
+                    "{\"ok\":false,\"error\":\"Nova senha ausente\"}");
+                return;
+            }
+
+            String error;
+            if (!setAdminPassword(json["new_password"].as<String>(), error))
+            {
+                JsonDocument document;
+                document["ok"] = false;
+                document["error"] = error;
+                sendJson(request, document, 422);
+                return;
+            }
+
+            JsonDocument document;
+            document["ok"] = true;
+            document["message"] = "Senha alterada; dispositivo reiniciando";
+            sendJson(request, document);
+            pendingAction.store(SystemAction::RESTART);
+        });
+    passwordPost.setMaxContentLength(128);
+
     server.on(
         "/api/wifi/portal",
         HTTP_POST,
@@ -363,7 +405,9 @@ void initWebServer()
                 context ? context->failed : 0,
                 Update.hasError());
             request->send(
-                ok ? 200 : 500,
+                ok ? 200 : (context && context->responseCode
+                    ? context->responseCode
+                    : 500),
                 "application/json",
                 ok
                     ? "{\"ok\":true,\"message\":\"Firmware instalado\"}"
@@ -390,6 +434,8 @@ void initWebServer()
                     return;
 
                 context->authorized = hasValidProtection(request);
+                context->responseCode = 500;
+                context->lastProgress = 255;
                 bool expected = false;
                 otaLastActivity.store(millis());
                 context->owner =
@@ -404,10 +450,30 @@ void initWebServer()
                 }
 
                 Serial.printf("[OTA Web] Recebendo %s\n", filename.c_str());
-                context->failed = !Update.begin(UPDATE_SIZE_UNKNOWN);
+                String lowerFilename = filename;
+                lowerFilename.toLowerCase();
+                size_t maximumSize = ESP.getFreeSketchSpace();
+                if (!lowerFilename.endsWith(".bin"))
+                {
+                    context->failed = true;
+                    context->responseCode = 422;
+                    Serial.println("[OTA Web] Arquivo rejeitado: extensao invalida");
+                }
+                else if (request->contentLength() > maximumSize + 4096)
+                {
+                    context->failed = true;
+                    context->responseCode = 413;
+                    Serial.println("[OTA Web] Arquivo rejeitado: tamanho excedido");
+                }
+                else
+                {
+                    context->failed = !Update.begin(maximumSize);
+                }
+
                 if (context->failed)
                 {
-                    Serial.println("[OTA Web] Update.begin falhou");
+                    if (!context->responseCode || context->responseCode == 500)
+                        Serial.println("[OTA Web] Update.begin falhou");
                     otaBusy.store(false);
                     return;
                 }
@@ -421,19 +487,55 @@ void initWebServer()
                 return;
 
             otaLastActivity.store(millis());
+            if (!context->failed && !context->headerValidated)
+            {
+                if (len < sizeof(esp_image_header_t))
+                {
+                    context->failed = true;
+                    context->responseCode = 422;
+                }
+                else
+                {
+                    const esp_image_header_t *header =
+                        reinterpret_cast<const esp_image_header_t *>(data);
+                    context->headerValidated =
+                        header->magic == ESP_IMAGE_HEADER_MAGIC &&
+                        header->chip_id == ESP_CHIP_ID_ESP32S3;
+                    if (!context->headerValidated)
+                    {
+                        context->failed = true;
+                        context->responseCode = 422;
+                        Serial.println("[OTA Web] Imagem nao pertence ao ESP32-S3");
+                    }
+                }
+            }
+
             if (!context->failed && Update.write(data, len) != len)
             {
                 context->failed = true;
                 Serial.println("[OTA Web] Falha ao gravar chunk OTA");
             }
+            else if (!context->failed)
+            {
+                context->bytesWritten += len;
+            }
 
             size_t total = request->contentLength();
             if (total && !context->failed)
-                drawOtaProgress((index + len) * 100 / total);
+            {
+                uint8_t progress = min(
+                    static_cast<size_t>(100),
+                    (index + len) * 100 / total);
+                if (progress != context->lastProgress)
+                {
+                    context->lastProgress = progress;
+                    drawOtaProgress(progress);
+                }
+            }
 
             if (final)
             {
-                if (!context->failed)
+                if (!context->failed && context->bytesWritten > 0)
                 {
                     bool ok = Update.end(true);
                     context->failed = !ok;

@@ -1,11 +1,15 @@
 #include "status.h"
 #include <Preferences.h>
+#include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
-RoomStatus currentStatus = LIVRE;
+namespace
+{
+std::atomic<RoomStatus> currentStatus{LIVRE};
 Preferences statusPreferences;
 SemaphoreHandle_t statusMutex = nullptr;
+}
 
 void initStatus()
 {
@@ -18,7 +22,12 @@ void initStatus()
     );
 
     if (savedStatus <= static_cast<uint8_t>(NAO_PERTURBE))
-        currentStatus = static_cast<RoomStatus>(savedStatus);
+        currentStatus.store(static_cast<RoomStatus>(savedStatus));
+}
+
+RoomStatus getCurrentStatus()
+{
+    return currentStatus.load();
 }
 
 bool setStatus(RoomStatus status)
@@ -26,14 +35,14 @@ bool setStatus(RoomStatus status)
     if (statusMutex)
         xSemaphoreTake(statusMutex, portMAX_DELAY);
 
-    if (status == currentStatus)
+    if (status == currentStatus.load())
     {
         if (statusMutex)
             xSemaphoreGive(statusMutex);
         return false;
     }
 
-    currentStatus = status;
+    currentStatus.store(status);
     statusPreferences.putUChar(
         "room-status",
         static_cast<uint8_t>(status)
@@ -44,9 +53,19 @@ bool setStatus(RoomStatus status)
     return true;
 }
 
+void resetStatusConfig()
+{
+    if (statusMutex)
+        xSemaphoreTake(statusMutex, portMAX_DELAY);
+    statusPreferences.remove("room-status");
+    currentStatus.store(LIVRE);
+    if (statusMutex)
+        xSemaphoreGive(statusMutex);
+}
+
 const char *getStatusLabel()
 {
-    switch(currentStatus)
+    switch(getCurrentStatus())
     {
         case LIVRE:
             return "Disponivel";
@@ -66,7 +85,7 @@ const char *getStatusLabel()
 
 const char *getStatusKey()
 {
-    switch (currentStatus)
+    switch (getCurrentStatus())
     {
         case LIVRE: return "livre";
         case REUNIAO: return "reuniao";

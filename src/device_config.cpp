@@ -80,3 +80,9 @@ bool setDeviceName(const String &name, String &error)
     return true;
 }
 
+void resetDeviceConfig()
+{
+    preferences.remove("name");
+    configuredName = "Peu Status";
+    configuredHostname = "peu-status";
+}

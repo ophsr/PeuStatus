@@ -26,6 +26,10 @@ os clientes conectados recebem as mudanças em tempo real.
 - Atualização de firmware pelo navegador ou ArduinoOTA.
 - Endpoint JSON público para monitoramento.
 - Autenticação Digest e proteção CSRF nas ações administrativas.
+- Senha administrativa configurável e persistente.
+- Recuperação automática após perda prolongada do Wi-Fi.
+- Restauração por botão BOOT.
+- Pacote de release com imagem OTA, imagem completa e SHA-256.
 
 ## Hardware
 
@@ -223,6 +227,7 @@ Contém somente o controle dos quatro estados. A engrenagem abre a administraç�
 Permite:
 
 - Alterar o nome do dispositivo
+- Alterar a senha administrativa
 - Ver diagnóstico
 - Abrir o portal para trocar o Wi-Fi
 - Apagar somente as credenciais Wi-Fi
@@ -358,6 +363,9 @@ O projeto utiliza:
 - Senha no portal WPA2
 - Senha na atualização ArduinoOTA
 - Limite de tamanho para JSON
+- Cabeçalhos de segurança HTTP
+- Validação de extensão, tamanho, formato e chip do firmware OTA
+- Bloqueio de uploads OTA simultâneos
 
 O endpoint público `/status` não permite mudanças.
 
@@ -381,10 +389,14 @@ do ESP32 diretamente à internet.
 
 A tela mostra o progresso e o dispositivo reinicia ao concluir.
 
+O upload aceita somente imagens `.bin` para ESP32-S3 que caibam na partição
+OTA. O progresso da tela é atualizado apenas quando a porcentagem muda, evitando
+tráfego SPI desnecessário.
+
 ### Pelo PlatformIO
 
 O ArduinoOTA também é iniciado com o hostname configurado e a senha
-`peustatus`. Para utilizar upload OTA pelo PlatformIO, crie um ambiente
+administrativa atual. Para utilizar upload OTA pelo PlatformIO, crie um ambiente
 específico com `upload_protocol = espota` e o endereço IP atual.
 
 ## Persistência
@@ -395,10 +407,43 @@ Dados armazenados na NVS:
 |---|---|
 | `peu-status` | Estado atual |
 | `peu-config` | Nome do dispositivo |
+| `peu-security` | Senha administrativa |
 | `peu-touch` | Calibração do touch |
 | WiFiManager/Arduino | Credenciais Wi-Fi |
 
 O estado só é gravado quando realmente muda, reduzindo desgaste da flash.
+
+## Recuperação
+
+Se o Wi-Fi cair, o firmware tenta reconectar a cada 15 segundos. Após dois
+minutos desconectado, abre automaticamente o portal de configuração.
+
+Durante o funcionamento normal, mantenha o botão `BOOT` pressionado e solte:
+
+- Entre 3 e 7 segundos: apaga somente as credenciais Wi-Fi e reinicia.
+- Após 8 segundos: restaura Wi-Fi, nome, senha, status e calibração do touch.
+
+A tela mostra a ação selecionada antes da confirmação. Pressionar BOOT durante
+a energização pode colocar o ESP32-S3 no modo de gravação; use essa recuperação
+com o firmware já iniciado.
+
+## Pacote de release
+
+Todo build bem-sucedido gera `release/<versão>/` contendo:
+
+- `peu-status-ota.bin`: atualização pela página web.
+- `peu-status-factory.bin`: imagem completa para gravar no offset `0x0`.
+- `bootloader.bin`, `partitions.bin` e `boot_app0.bin`.
+- `SHA256SUMS.txt`.
+- `peu-status-<versão>.zip`.
+
+Para gravar a imagem completa:
+
+```powershell
+python "$env:USERPROFILE\.platformio\packages\tool-esptoolpy\esptool.py" `
+  --chip esp32s3 --port COM9 write_flash 0x0 `
+  release\3.0.0\peu-status-factory.bin
+```
 
 ## Estrutura do projeto
 
@@ -487,4 +532,3 @@ Depois faça upload novamente.
 Este projeto utiliza bibliotecas de terceiros com suas respectivas licenças.
 Consulte os repositórios de cada dependência antes de redistribuir firmware ou
 código-fonte.
-

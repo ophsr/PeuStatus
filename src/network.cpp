@@ -5,6 +5,7 @@
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
+#include <atomic>
 
 #include "display.h"
 #include "device_config.h"
@@ -13,7 +14,12 @@
 namespace
 {
 WiFiManager wifiManager;
-volatile bool networkChanged = false;
+std::atomic_bool networkChanged{false};
+std::atomic_bool recoveryPortalRequested{false};
+std::atomic_ulong disconnectedSince{0};
+unsigned long lastReconnectAttempt = 0;
+constexpr unsigned long RECONNECT_INTERVAL_MS = 15000;
+constexpr unsigned long RECOVERY_PORTAL_DELAY_MS = 120000;
 
 void wifiEvent(WiFiEvent_t event)
 {
@@ -25,12 +31,18 @@ void wifiEvent(WiFiEvent_t event)
                 WiFi.SSID().c_str(),
                 WiFi.localIP().toString().c_str(),
                 WiFi.RSSI());
-            networkChanged = true;
+            networkChanged.store(true);
+            disconnectedSince.store(0);
+            recoveryPortalRequested.store(false);
             break;
 
         case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
             Serial.println("[WiFi] Desconectado; tentando reconectar");
-            networkChanged = true;
+            {
+                unsigned long expected = 0;
+                disconnectedSince.compare_exchange_strong(expected, millis());
+            }
+            networkChanged.store(true);
             break;
 
         default:
@@ -65,8 +77,13 @@ void startLocalServices()
     });
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total)
     {
+        static unsigned int lastPercent = 101;
         unsigned int percent = total ? progress * 100 / total : 0;
-        drawOtaProgress(percent);
+        if (percent != lastPercent)
+        {
+            lastPercent = percent;
+            drawOtaProgress(percent);
+        }
     });
     ArduinoOTA.onEnd([]()
     {
@@ -117,7 +134,7 @@ bool openConfigurationPortal()
     if (connected)
         startLocalServices();
 
-    networkChanged = true;
+    networkChanged.store(true);
     return connected;
 }
 
@@ -129,11 +146,36 @@ void clearWifiCredentials()
 void loopNetwork()
 {
     ArduinoOTA.handle();
+
+    unsigned long disconnectedAt = disconnectedSince.load();
+    if (WiFi.status() == WL_CONNECTED || disconnectedAt == 0)
+        return;
+
+    unsigned long now = millis();
+    if (now - lastReconnectAttempt >= RECONNECT_INTERVAL_MS)
+    {
+        lastReconnectAttempt = now;
+        Serial.println("[WiFi] Nova tentativa de reconexao");
+        WiFi.reconnect();
+    }
+
+    if (!recoveryPortalRequested.load() &&
+        now - disconnectedAt >= RECOVERY_PORTAL_DELAY_MS)
+    {
+        recoveryPortalRequested.store(true);
+        Serial.println("[WiFi] Sem conexao por 2 minutos; solicitando portal");
+    }
+}
+
+bool consumeRecoveryPortalRequest()
+{
+    bool requested = recoveryPortalRequested.exchange(false);
+    if (requested)
+        disconnectedSince.store(millis());
+    return requested;
 }
 
 bool consumeNetworkChanged()
 {
-    bool changed = networkChanged;
-    networkChanged = false;
-    return changed;
+    return networkChanged.exchange(false);
 }
