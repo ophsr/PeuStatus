@@ -1,11 +1,15 @@
 #include "status.h"
 #include <Preferences.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 RoomStatus currentStatus = LIVRE;
 Preferences statusPreferences;
+SemaphoreHandle_t statusMutex = nullptr;
 
 void initStatus()
 {
+    statusMutex = xSemaphoreCreateMutex();
     statusPreferences.begin("peu-status", false);
 
     uint8_t savedStatus = statusPreferences.getUChar(
@@ -19,14 +23,24 @@ void initStatus()
 
 bool setStatus(RoomStatus status)
 {
+    if (statusMutex)
+        xSemaphoreTake(statusMutex, portMAX_DELAY);
+
     if (status == currentStatus)
+    {
+        if (statusMutex)
+            xSemaphoreGive(statusMutex);
         return false;
+    }
 
     currentStatus = status;
     statusPreferences.putUChar(
         "room-status",
         static_cast<uint8_t>(status)
     );
+
+    if (statusMutex)
+        xSemaphoreGive(statusMutex);
     return true;
 }
 

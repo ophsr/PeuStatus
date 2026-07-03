@@ -1,5 +1,7 @@
 #include <TFT_eSPI.h>
 #include <WiFi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 #include "device_config.h"
 #include "status.h"
@@ -8,6 +10,24 @@ TFT_eSPI tft;
 
 namespace
 {
+SemaphoreHandle_t displayMutex = nullptr;
+
+class DisplayLock
+{
+public:
+    DisplayLock()
+    {
+        if (displayMutex)
+            xSemaphoreTakeRecursive(displayMutex, portMAX_DELAY);
+    }
+
+    ~DisplayLock()
+    {
+        if (displayMutex)
+            xSemaphoreGiveRecursive(displayMutex);
+    }
+};
+
 struct StatusTheme
 {
     uint16_t background;
@@ -152,12 +172,14 @@ void drawSignalBars(int16_t x, int16_t y, int32_t rssi, uint16_t color)
 
 void initDisplay()
 {
+    displayMutex = xSemaphoreCreateRecursiveMutex();
     tft.init();
     tft.setRotation(1);
 }
 
 void drawStatusScreen()
 {
+    DisplayLock lock;
     StatusTheme theme = getTheme();
     int16_t width = tft.width();
     int16_t height = tft.height();
@@ -219,6 +241,7 @@ void drawStatusScreen()
 
 void drawBootStage(const String &title, const String &detail)
 {
+    DisplayLock lock;
     uint16_t background = tft.color565(8, 13, 26);
     uint16_t accent = tft.color565(124, 92, 255);
 
@@ -237,6 +260,7 @@ void drawBootStage(const String &title, const String &detail)
 
 void drawWifiSetupScreen(const String &apPassword)
 {
+    DisplayLock lock;
     uint16_t background = tft.color565(8, 13, 26);
     uint16_t surface = tft.color565(20, 28, 48);
     uint16_t accent = tft.color565(124, 92, 255);
@@ -264,6 +288,7 @@ void drawWifiSetupScreen(const String &apPassword)
 
 void drawOtaProgress(unsigned int progress)
 {
+    DisplayLock lock;
     drawBootStage("ATUALIZANDO", String(progress) + "%");
     tft.drawRoundRect(40, 190, tft.width() - 80, 14, 7, TFT_WHITE);
     tft.fillRoundRect(
@@ -278,6 +303,7 @@ void drawOtaProgress(unsigned int progress)
 
 void drawTouchCalibration(unsigned int step, int16_t x, int16_t y)
 {
+    DisplayLock lock;
     uint16_t background = tft.color565(8, 13, 26);
     uint16_t accent = tft.color565(124, 92, 255);
 
@@ -301,6 +327,7 @@ void drawTouchCalibration(unsigned int step, int16_t x, int16_t y)
 
 void drawTouchStatusMenu()
 {
+    DisplayLock lock;
     uint16_t background = tft.color565(8, 13, 26);
     uint16_t surface = tft.color565(20, 28, 48);
 
