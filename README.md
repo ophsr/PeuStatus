@@ -13,6 +13,7 @@ os clientes conectados recebem as mudanças em tempo real.
   - Em reunião
   - Ausente
   - Não perturbe
+- LED RGB integrado sincronizado com o estado.
 - Interface web responsiva.
 - Sincronização em tempo real por Server-Sent Events (SSE).
 - Controle pelo touch resistivo.
@@ -55,6 +56,20 @@ os clientes conectados recebem as mudanças em tempo real.
 - Interface: SPI independente
 - O sinal `T_IRQ` não está conectado; o firmware consulta o controlador
   periodicamente.
+
+### LED de status
+
+O LED RGB endereçável integrado usa o GPIO48 e acompanha o estado:
+
+| Estado | Cor |
+|---|---|
+| Livre | Verde |
+| Em reunião | Vermelho |
+| Ausente | Amarelo |
+| Não perturbe | Azul |
+
+O brilho é reduzido para evitar excesso de luminosidade e consumo. O GPIO pode
+ser alterado pela flag `PEU_RGB_LED_PIN` no `platformio.ini`.
 
 ## Pinagem
 
@@ -456,6 +471,7 @@ src/
   display.*          Desenho do LCD
   touch.*            XPT2046, calibração e interação
   status.*           Estado e persistência
+  status_led.*       LED RGB integrado
   network.*          Wi-Fi, portal, mDNS e ArduinoOTA
   web_server.*       HTTP, API, SSE e OTA web
   web.h              Páginas HTML embarcadas

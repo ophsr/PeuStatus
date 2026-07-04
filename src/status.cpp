@@ -1,4 +1,5 @@
 #include "status.h"
+#include "status_led.h"
 #include <Preferences.h>
 #include <atomic>
 #include <freertos/FreeRTOS.h>
@@ -43,6 +44,7 @@ bool setStatus(RoomStatus status)
     }
 
     currentStatus.store(status);
+    updateStatusLed();
     statusPreferences.putUChar(
         "room-status",
         static_cast<uint8_t>(status)
@@ -59,6 +61,7 @@ void resetStatusConfig()
         xSemaphoreTake(statusMutex, portMAX_DELAY);
     statusPreferences.remove("room-status");
     currentStatus.store(LIVRE);
+    updateStatusLed();
     if (statusMutex)
         xSemaphoreGive(statusMutex);
 }

@@ -9,6 +9,7 @@
 #include "recovery.h"
 #include "security.h"
 #include "status.h"
+#include "status_led.h"
 #include "touch.h"
 #include "web_server.h"
 
@@ -60,6 +61,7 @@ void setup()
   initSecurity();
   initDeviceConfig();
   initStatus();
+  initStatusLed();
   initTouch();
   initRecoveryButton();
 
