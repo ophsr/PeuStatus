@@ -1,12 +1,15 @@
 #include "device_config.h"
 
 #include <Preferences.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 namespace
 {
 Preferences preferences;
 String configuredName = "Peu Status";
 String configuredHostname = "peu-status";
+SemaphoreHandle_t configMutex = nullptr;
 
 String makeHostname(const String &name)
 {
@@ -38,19 +41,30 @@ String makeHostname(const String &name)
 
 void initDeviceConfig()
 {
+    configMutex = xSemaphoreCreateMutex();
     preferences.begin("peu-config", false);
     configuredName = preferences.getString("name", "Peu Status");
     configuredHostname = makeHostname(configuredName);
 }
 
-const String &deviceName()
+String deviceName()
 {
-    return configuredName;
+    if (configMutex)
+        xSemaphoreTake(configMutex, portMAX_DELAY);
+    String value = configuredName;
+    if (configMutex)
+        xSemaphoreGive(configMutex);
+    return value;
 }
 
-const String &deviceHostname()
+String deviceHostname()
 {
-    return configuredHostname;
+    if (configMutex)
+        xSemaphoreTake(configMutex, portMAX_DELAY);
+    String value = configuredHostname;
+    if (configMutex)
+        xSemaphoreGive(configMutex);
+    return value;
 }
 
 bool setDeviceName(const String &name, String &error)
@@ -74,15 +88,23 @@ bool setDeviceName(const String &name, String &error)
         }
     }
 
+    if (configMutex)
+        xSemaphoreTake(configMutex, portMAX_DELAY);
     configuredName = cleaned;
     configuredHostname = makeHostname(cleaned);
     preferences.putString("name", configuredName);
+    if (configMutex)
+        xSemaphoreGive(configMutex);
     return true;
 }
 
 void resetDeviceConfig()
 {
+    if (configMutex)
+        xSemaphoreTake(configMutex, portMAX_DELAY);
     preferences.remove("name");
     configuredName = "Peu Status";
     configuredHostname = "peu-status";
+    if (configMutex)
+        xSemaphoreGive(configMutex);
 }

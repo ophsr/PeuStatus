@@ -28,8 +28,9 @@ def sha256(path):
 def package_release(source, target, env):
     project_dir = env.subst("$PROJECT_DIR")
     build_dir = env.subst("$BUILD_DIR")
+    variant = env.subst("$PIOENV")
     version = read_version(project_dir)
-    output_dir = os.path.join(project_dir, "release", version)
+    output_dir = os.path.join(project_dir, "release", version, variant)
     os.makedirs(output_dir, exist_ok=True)
 
     framework_dir = env.PioPlatform().get_package_dir(
@@ -43,13 +44,15 @@ def package_release(source, target, env):
         "boot_app0.bin": os.path.join(
             framework_dir, "tools", "partitions", "boot_app0.bin"
         ),
-        "peu-status-ota.bin": os.path.join(build_dir, "firmware.bin"),
+        f"peu-status-{variant}-ota.bin": os.path.join(build_dir, "firmware.bin"),
     }
 
     for name, path in inputs.items():
         shutil.copy2(path, os.path.join(output_dir, name))
 
-    factory_image = os.path.join(output_dir, "peu-status-factory.bin")
+    ota_name = f"peu-status-{variant}-ota.bin"
+    factory_name = f"peu-status-{variant}-factory.bin"
+    factory_image = os.path.join(output_dir, factory_name)
     subprocess.check_call(
         [
             sys.executable,
@@ -70,17 +73,19 @@ def package_release(source, target, env):
             "0xe000",
             inputs["boot_app0.bin"],
             "0x10000",
-            inputs["peu-status-ota.bin"],
+            inputs[ota_name],
         ]
     )
 
-    packaged_files = list(inputs) + ["peu-status-factory.bin"]
+    packaged_files = list(inputs) + [factory_name]
     checksum_file = os.path.join(output_dir, "SHA256SUMS.txt")
     with open(checksum_file, "w", encoding="ascii", newline="\n") as output:
         for name in packaged_files:
             output.write(f"{sha256(os.path.join(output_dir, name))}  {name}\n")
 
-    zip_path = os.path.join(output_dir, f"peu-status-{version}.zip")
+    zip_path = os.path.join(
+        output_dir, f"peu-status-{variant}-{version}.zip"
+    )
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in packaged_files + ["SHA256SUMS.txt"]:
             archive.write(os.path.join(output_dir, name), name)

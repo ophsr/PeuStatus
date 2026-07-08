@@ -5,7 +5,9 @@
 #include "diagnostics.h"
 #include "device_config.h"
 #include "display.h"
+#include "managed_client.h"
 #include "network.h"
+#include "product_mode.h"
 #include "recovery.h"
 #include "security.h"
 #include "status.h"
@@ -62,10 +64,12 @@ void setup()
   initDeviceConfig();
   initStatus();
   initStatusLed();
+  initManagedClient();
   initTouch();
   initRecoveryButton();
 
   Serial.printf("[Boot] Firmware: %s\n", PEU_FIRMWARE_VERSION);
+  Serial.printf("[Boot] Modo: %s\n", productModeName());
   Serial.printf(
       "[Boot] Dispositivo: %s (%s.local)\n",
       deviceName().c_str(),
@@ -103,6 +107,7 @@ void setup()
 void loop()
 {
   loopNetwork();
+  loopManagedClient();
   loopWebServer();
   loopTouch();
   loopRecoveryButton();

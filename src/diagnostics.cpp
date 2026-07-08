@@ -4,6 +4,8 @@
 #include <esp_system.h>
 
 #include "device_config.h"
+#include "managed_client.h"
+#include "product_mode.h"
 
 const char *resetReasonText()
 {
@@ -26,6 +28,7 @@ void fillDiagnostics(JsonObject object)
     object["hostname"] = deviceHostname();
     object["device_id"] = WiFi.macAddress();
     object["version"] = PEU_FIRMWARE_VERSION;
+    object["product_mode"] = productModeName();
     object["uptime_ms"] = millis();
     object["free_heap"] = ESP.getFreeHeap();
     object["min_free_heap"] = ESP.getMinFreeHeap();
@@ -35,4 +38,6 @@ void fillDiagnostics(JsonObject object)
     object["ssid"] = WiFi.SSID();
     object["wifi_connected"] = WiFi.status() == WL_CONNECTED;
     object["reset_reason"] = resetReasonText();
+    if (isManagedMode())
+        fillManagedDiagnostics(object["managed"].to<JsonObject>());
 }

@@ -6,6 +6,11 @@ ESP32-S3, display ILI9341 de 2,8 polegadas e touch resistivo XPT2046.
 O estado pode ser alterado pela tela ou por uma interface web responsiva. Todos
 os clientes conectados recebem as mudanças em tempo real.
 
+O mesmo código gera duas edições:
+
+- `standalone`: administração e OTA completamente locais.
+- `managed`: vínculo HTTPS com um portal, telemetria, comandos e OTA remotos.
+
 ## Funcionalidades
 
 - Quatro estados visuais:
@@ -125,16 +130,22 @@ Requisitos:
 - Extensão PlatformIO IDE
 - Cabo USB de dados
 
-Pelo terminal:
+Firmware standalone:
 
 ```powershell
-& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e esp32-s3
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e standalone
+```
+
+Firmware gerenciado:
+
+```powershell
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e managed
 ```
 
 Para limpar os artefatos:
 
 ```powershell
-& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e esp32-s3 -t clean
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e standalone -t clean
 ```
 
 ## Upload USB
@@ -142,7 +153,7 @@ Para limpar os artefatos:
 A porta configurada em `platformio.ini` é `COM9`.
 
 ```powershell
-& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e esp32-s3 -t upload
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e standalone -t upload
 ```
 
 Se a porta estiver ocupada, feche o Monitor Serial antes do upload.
@@ -397,7 +408,7 @@ do ESP32 diretamente à internet.
 3. Selecione:
 
 ```text
-.pio/build/esp32-s3/firmware.bin
+.pio/build/standalone/firmware.bin
 ```
 
 4. Confirme a instalação.
@@ -424,6 +435,7 @@ Dados armazenados na NVS:
 | `peu-config` | Nome do dispositivo |
 | `peu-security` | Senha administrativa |
 | `peu-touch` | Calibração do touch |
+| `peu-managed` | URL, CA, código e token do portal |
 | WiFiManager/Arduino | Credenciais Wi-Fi |
 
 O estado só é gravado quando realmente muda, reduzindo desgaste da flash.
@@ -444,21 +456,37 @@ com o firmware já iniciado.
 
 ## Pacote de release
 
-Todo build bem-sucedido gera `release/<versão>/` contendo:
+Todo build bem-sucedido gera `release/<versão>/<variante>/` contendo:
 
-- `peu-status-ota.bin`: atualização pela página web.
-- `peu-status-factory.bin`: imagem completa para gravar no offset `0x0`.
+- `peu-status-<variante>-ota.bin`: atualização OTA.
+- `peu-status-<variante>-factory.bin`: imagem completa no offset `0x0`.
 - `bootloader.bin`, `partitions.bin` e `boot_app0.bin`.
 - `SHA256SUMS.txt`.
-- `peu-status-<versão>.zip`.
+- `peu-status-<variante>-<versão>.zip`.
 
 Para gravar a imagem completa:
 
 ```powershell
 python "$env:USERPROFILE\.platformio\packages\tool-esptoolpy\esptool.py" `
   --chip esp32s3 --port COM9 write_flash 0x0 `
-  release\3.0.0\peu-status-factory.bin
+  release\3.1.0\standalone\peu-status-standalone-factory.bin
 ```
+
+## Modo gerenciado
+
+No firmware `managed`, acesse `/settings` para informar:
+
+- URL HTTPS do portal.
+- Certificado CA raiz em formato PEM.
+- Código de pareamento exibido pelo dispositivo.
+
+Depois do vínculo, o ESP32 envia heartbeat, consulta comandos e confirma cada
+execução. Touch, Wi-Fi, senha administrativa e status local continuam
+funcionando quando o portal está indisponível. Nome e OTA local ficam
+bloqueados para evitar divergência com a administração central.
+
+O contrato completo que o portal deve implementar está em
+[`docs/MANAGED_API.md`](docs/MANAGED_API.md).
 
 ## Estrutura do projeto
 
@@ -473,6 +501,8 @@ src/
   status.*           Estado e persistência
   status_led.*       LED RGB integrado
   network.*          Wi-Fi, portal, mDNS e ArduinoOTA
+  managed_client.*   Pareamento, heartbeat e comandos do portal
+  product_mode.h     Seleção standalone/managed
   web_server.*       HTTP, API, SSE e OTA web
   web.h              Páginas HTML embarcadas
   security.*         Digest e CSRF
@@ -529,7 +559,7 @@ A calibração fica no namespace `peu-touch`. Atualmente, a forma mais simples d
 forçar nova calibração é apagar a flash inteira:
 
 ```powershell
-& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e esp32-s3 -t erase
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e standalone -t erase
 ```
 
 Isso também remove Wi-Fi, nome e status. Uma ação administrativa para apagar
@@ -538,7 +568,7 @@ somente a calibração pode ser adicionada futuramente.
 ### Apagar completamente a configuração
 
 ```powershell
-& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e esp32-s3 -t erase
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e standalone -t erase
 ```
 
 Depois faça upload novamente.

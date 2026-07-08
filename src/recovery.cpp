@@ -4,6 +4,7 @@
 
 #include "device_config.h"
 #include "display.h"
+#include "managed_client.h"
 #include "network.h"
 #include "security.h"
 #include "status.h"
@@ -72,6 +73,7 @@ void loopRecoveryButton()
         Serial.println("[Recuperacao] Restauracao completa solicitada");
         clearWifiCredentials();
         resetSecurityConfig();
+        resetManagedConfig();
         resetDeviceConfig();
         resetStatusConfig();
         clearTouchCalibration();
