@@ -7,9 +7,11 @@
 namespace
 {
 String password;
-String token;
+String csrf;
+String session;
 const String username = "admin";
 const String defaultPassword = "peustatus";
+constexpr const char *SESSION_COOKIE = "PEU_SESSION";
 Preferences preferences;
 
 String hex32(uint32_t value)
@@ -18,15 +20,49 @@ String hex32(uint32_t value)
     snprintf(output, sizeof(output), "%08lX", static_cast<unsigned long>(value));
     return String(output);
 }
+
+String randomToken()
+{
+    return hex32(esp_random()) + hex32(esp_random()) +
+           hex32(esp_random()) + hex32(esp_random());
+}
+
+String cookieValue(AsyncWebServerRequest *request, const char *name)
+{
+    if (!request->hasHeader("Cookie"))
+        return "";
+
+    String cookies = request->getHeader("Cookie")->value();
+    String prefix = String(name) + "=";
+    int start = cookies.indexOf(prefix);
+    if (start < 0)
+        return "";
+
+    start += prefix.length();
+    int end = cookies.indexOf(';', start);
+    if (end < 0)
+        end = cookies.length();
+
+    String value = cookies.substring(start, end);
+    value.trim();
+    return value;
+}
+
+void redirectToLogin(AsyncWebServerRequest *request)
+{
+    AsyncWebServerResponse *response = request->beginResponse(302, "text/plain", "Login necessario");
+    response->addHeader("Location", "/login");
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+}
 }
 
 void initSecurity()
 {
     preferences.begin("peu-security", false);
     password = preferences.getString("password", defaultPassword);
-
-    token = hex32(esp_random()) + hex32(esp_random()) +
-            hex32(esp_random()) + hex32(esp_random());
+    csrf = randomToken();
+    session = randomToken();
 }
 
 const String &adminUser()
@@ -41,7 +77,7 @@ const String &adminPassword()
 
 const String &csrfToken()
 {
-    return token;
+    return csrf;
 }
 
 bool isDefaultAdminPassword()
@@ -78,8 +114,8 @@ bool setAdminPassword(const String &newPassword, String &error)
 
     password = cleaned;
     preferences.putString("password", password);
-    token = hex32(esp_random()) + hex32(esp_random()) +
-            hex32(esp_random()) + hex32(esp_random());
+    csrf = randomToken();
+    session = randomToken();
     return true;
 }
 
@@ -87,17 +123,58 @@ void resetSecurityConfig()
 {
     preferences.remove("password");
     password = defaultPassword;
+    csrf = randomToken();
+    session = randomToken();
+}
+
+bool validateAdminLogin(const String &user, const String &pass)
+{
+    return user == username && pass == password;
+}
+
+bool isAuthenticated(AsyncWebServerRequest *request)
+{
+    String value = cookieValue(request, SESSION_COOKIE);
+    return session.length() > 0 && value == session;
+}
+
+void addSessionCookie(AsyncWebServerResponse *response)
+{
+    String cookie = String(SESSION_COOKIE) + "=" + session +
+                    "; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800";
+    response->addHeader("Set-Cookie", cookie);
+}
+
+void addLogoutCookie(AsyncWebServerResponse *response)
+{
+    session = randomToken();
+    csrf = randomToken();
+    response->addHeader(
+        "Set-Cookie",
+        String(SESSION_COOKIE) + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
 }
 
 bool requireAuthentication(AsyncWebServerRequest *request)
 {
-    if (request->authenticate(
-            username.c_str(),
-            password.c_str(),
-            "Peu Status"))
+    if (isAuthenticated(request))
         return true;
 
-    request->requestAuthentication("Peu Status", true);
+    const bool wantsHtml =
+        request->method() == HTTP_GET &&
+        (!request->hasHeader("Accept") ||
+         request->getHeader("Accept")->value().indexOf("text/html") >= 0);
+
+    if (wantsHtml)
+    {
+        redirectToLogin(request);
+    }
+    else
+    {
+        request->send(
+            401,
+            "application/json",
+            "{\"ok\":false,\"error\":\"Login necessario\"}");
+    }
     return false;
 }
 
@@ -107,7 +184,7 @@ bool requireProtectedRequest(AsyncWebServerRequest *request)
         return false;
 
     if (!request->hasHeader("X-CSRF-Token") ||
-        request->getHeader("X-CSRF-Token")->value() != token)
+        request->getHeader("X-CSRF-Token")->value() != csrf)
     {
         request->send(
             403,

@@ -44,10 +44,7 @@ struct OtaRequestContext
 
 bool hasValidProtection(AsyncWebServerRequest *request)
 {
-    return request->authenticate(
-               adminUser().c_str(),
-               adminPassword().c_str(),
-               "Peu Status") &&
+    return isAuthenticated(request) &&
            request->hasHeader("X-CSRF-Token") &&
            request->getHeader("X-CSRF-Token")->value() == csrfToken();
 }
@@ -149,26 +146,77 @@ void initWebServer()
 
     initialized = true;
 
-    auto &root = server.on("/", HTTP_GET, [](AsyncWebServerRequest *request)
+    server.on("/login", HTTP_GET, [](AsyncWebServerRequest *request)
     {
+        if (isAuthenticated(request))
+        {
+            AsyncWebServerResponse *response = request->beginResponse(302, "text/plain", "Ja autenticado");
+            response->addHeader("Location", "/");
+            response->addHeader("Cache-Control", "no-store");
+            request->send(response);
+            return;
+        }
+        sendHtml(request, login_html);
+    });
+
+    auto &loginPost = server.on(
+        "/api/login",
+        HTTP_POST,
+        [](AsyncWebServerRequest *request, JsonVariant &json)
+        {
+            if (!json.is<JsonObject>() ||
+                !json["user"].is<const char *>() ||
+                !json["password"].is<const char *>())
+            {
+                request->send(400, "application/json", "{\"ok\":false,\"error\":\"JSON invalido\"}");
+                return;
+            }
+
+            if (!validateAdminLogin(json["user"].as<String>(), json["password"].as<String>()))
+            {
+                request->send(401, "application/json", "{\"ok\":false,\"error\":\"Usuario ou senha invalidos\"}");
+                return;
+            }
+
+            JsonDocument document;
+            document["ok"] = true;
+            document["csrf"] = csrfToken();
+            String body;
+            serializeJson(document, body);
+            AsyncWebServerResponse *response = request->beginResponse(200, "application/json", body);
+            response->addHeader("Cache-Control", "no-store");
+            response->addHeader("X-Content-Type-Options", "nosniff");
+            addSessionCookie(response);
+            request->send(response);
+        });
+    loginPost.setMaxContentLength(160);
+
+    server.on("/api/logout", HTTP_POST, [](AsyncWebServerRequest *request)
+    {
+        if (!requireProtectedRequest(request))
+            return;
+        AsyncWebServerResponse *response = request->beginResponse(200, "application/json", "{\"ok\":true}");
+        response->addHeader("Cache-Control", "no-store");
+        addLogoutCookie(response);
+        request->send(response);
+    });
+
+    server.on("/", HTTP_GET, [](AsyncWebServerRequest *request)
+    {
+        if (!requireAuthentication(request))
+            return;
         sendHtml(request, index_html);
     });
-    root.setAuthentication(
-        adminUser(),
-        adminPassword(),
-        AsyncAuthType::AUTH_DIGEST);
 
-    auto &settingsPage = server.on(
+    server.on(
         "/settings",
         HTTP_GET,
         [](AsyncWebServerRequest *request)
         {
+            if (!requireAuthentication(request))
+                return;
             sendHtml(request, settings_html);
         });
-    settingsPage.setAuthentication(
-        adminUser(),
-        adminPassword(),
-        AsyncAuthType::AUTH_DIGEST);
 
     // Endpoint público, somente leitura, para centrais e aplicativos futuros.
     server.on("/status", HTTP_GET, [](AsyncWebServerRequest *request)
@@ -195,51 +243,47 @@ void initWebServer()
         HTTP_GET,
         [](AsyncWebServerRequest *request)
         {
+            if (!requireAuthentication(request))
+                return;
             JsonDocument document;
             document["csrf"] = csrfToken();
             document["user"] = adminUser();
             document["default_password"] = isDefaultAdminPassword();
             sendJson(request, document);
         });
-    securityRoute.setAuthentication(
-        adminUser(),
-        adminPassword(),
-        AsyncAuthType::AUTH_DIGEST);
 
     auto &statusGet = server.on(
         "/api/status",
         HTTP_GET,
         [](AsyncWebServerRequest *request)
         {
+            if (!requireAuthentication(request))
+                return;
             JsonDocument document;
             document["status"] = getStatusKey();
             document["label"] = getStatusLabel();
             sendJson(request, document);
         });
-    statusGet.setAuthentication(
-        adminUser(),
-        adminPassword(),
-        AsyncAuthType::AUTH_DIGEST);
 
     auto &diagnosticsGet = server.on(
         "/api/diagnostics",
         HTTP_GET,
         [](AsyncWebServerRequest *request)
         {
+            if (!requireAuthentication(request))
+                return;
             JsonDocument document;
             fillDiagnostics(document.to<JsonObject>());
             sendJson(request, document);
         });
-    diagnosticsGet.setAuthentication(
-        adminUser(),
-        adminPassword(),
-        AsyncAuthType::AUTH_DIGEST);
 
     auto &configGet = server.on(
         "/api/config",
         HTTP_GET,
         [](AsyncWebServerRequest *request)
         {
+            if (!requireAuthentication(request))
+                return;
             JsonDocument document;
             document["device_name"] = deviceName();
             document["hostname"] = deviceHostname();
@@ -248,10 +292,6 @@ void initWebServer()
             document["local_admin_limited"] = isManagedMode();
             sendJson(request, document);
         });
-    configGet.setAuthentication(
-        adminUser(),
-        adminPassword(),
-        AsyncAuthType::AUTH_DIGEST);
 
     auto &statusPost = server.on(
         "/api/status",
@@ -653,10 +693,7 @@ void initWebServer()
 
     events.authorizeConnect([](AsyncWebServerRequest *request)
     {
-        return request->authenticate(
-            adminUser().c_str(),
-            adminPassword().c_str(),
-            "Peu Status");
+        return isAuthenticated(request);
     });
     events.onConnect([](AsyncEventSourceClient *client)
     {
