@@ -12,6 +12,8 @@
 #include "diagnostics.h"
 #include "device_config.h"
 #include "display.h"
+#include "managed_client.h"
+#include "product_mode.h"
 #include "security.h"
 #include "status.h"
 #include "web.h"
@@ -45,6 +47,20 @@ bool hasValidProtection(AsyncWebServerRequest *request)
     return isAuthenticated(request) &&
            request->hasHeader("X-CSRF-Token") &&
            request->getHeader("X-CSRF-Token")->value() == csrfToken();
+}
+
+bool requireLocalAdministration(AsyncWebServerRequest *request)
+{
+    if (!requireProtectedRequest(request))
+        return false;
+    if (!isManagedMode())
+        return true;
+
+    request->send(
+        403,
+        "application/json",
+        "{\"ok\":false,\"error\":\"Configuracao controlada pelo portal\"}");
+    return false;
 }
 
 void sendJson(AsyncWebServerRequest *request, JsonDocument &document, int code = 200)
@@ -272,6 +288,8 @@ void initWebServer()
             document["device_name"] = deviceName();
             document["hostname"] = deviceHostname();
             document["url"] = "http://" + deviceHostname() + ".local";
+            document["product_mode"] = productModeName();
+            document["local_admin_limited"] = isManagedMode();
             sendJson(request, document);
         });
 
@@ -323,7 +341,7 @@ void initWebServer()
         HTTP_POST,
         [](AsyncWebServerRequest *request, JsonVariant &json)
         {
-            if (!requireProtectedRequest(request))
+            if (!requireLocalAdministration(request))
                 return;
 
             if (!json.is<JsonObject>() || !json["device_name"].is<const char *>())
@@ -390,6 +408,91 @@ void initWebServer()
         });
     passwordPost.setMaxContentLength(128);
 
+    auto &managedGet = server.on(
+        "/api/managed",
+        HTTP_GET,
+        [](AsyncWebServerRequest *request)
+        {
+            JsonDocument document;
+            document["enabled"] = isManagedMode();
+            document["configured"] = managedConfigured();
+            document["linked"] = managedLinked();
+            document["state"] = managedConnectionState();
+            document["portal_url"] = managedPortalUrl();
+            document["pairing_code"] = managedPairingCode();
+            sendJson(request, document);
+        });
+    managedGet.setAuthentication(
+        adminUser(),
+        adminPassword(),
+        AsyncAuthType::AUTH_DIGEST);
+
+    auto &managedPost = server.on(
+        "/api/managed",
+        HTTP_POST,
+        [](AsyncWebServerRequest *request, JsonVariant &json)
+        {
+            if (!requireProtectedRequest(request))
+                return;
+            if (!isManagedMode())
+            {
+                request->send(
+                    404,
+                    "application/json",
+                    "{\"ok\":false,\"error\":\"Modo managed desativado\"}");
+                return;
+            }
+            if (!json.is<JsonObject>() ||
+                !json["portal_url"].is<const char *>() ||
+                !json["ca_certificate"].is<const char *>())
+            {
+                request->send(
+                    400,
+                    "application/json",
+                    "{\"ok\":false,\"error\":\"URL e certificado CA obrigatorios\"}");
+                return;
+            }
+
+            String error;
+            if (!configureManagedPortal(
+                    json["portal_url"].as<String>(),
+                    json["ca_certificate"].as<String>(),
+                    error))
+            {
+                JsonDocument document;
+                document["ok"] = false;
+                document["error"] = error;
+                sendJson(request, document, 422);
+                return;
+            }
+
+            JsonDocument document;
+            document["ok"] = true;
+            document["pairing_code"] = managedPairingCode();
+            document["message"] = "Portal salvo; aguardando vinculo";
+            sendJson(request, document);
+        });
+    managedPost.setMaxContentLength(6144);
+
+    server.on(
+        "/api/managed/unlink",
+        HTTP_POST,
+        [](AsyncWebServerRequest *request)
+        {
+            if (!requireProtectedRequest(request))
+                return;
+            if (!isManagedMode())
+            {
+                request->send(404);
+                return;
+            }
+            resetManagedLink();
+            JsonDocument document;
+            document["ok"] = true;
+            document["pairing_code"] = managedPairingCode();
+            sendJson(request, document);
+        });
+
     server.on(
         "/api/wifi/portal",
         HTTP_POST,
@@ -428,7 +531,7 @@ void initWebServer()
         HTTP_POST,
         [](AsyncWebServerRequest *request)
         {
-            if (!requireProtectedRequest(request))
+            if (!requireLocalAdministration(request))
                 return;
 
             OtaRequestContext *context =
@@ -473,7 +576,8 @@ void initWebServer()
                 if (!context)
                     return;
 
-                context->authorized = hasValidProtection(request);
+                context->authorized =
+                    !isManagedMode() && hasValidProtection(request);
                 context->responseCode = 500;
                 context->lastProgress = 255;
                 bool expected = false;
